@@ -425,7 +425,8 @@ dateadt_comp(const void *a, const void *b)
 	DateADT    *_a = (DateADT *) a;
 	DateADT    *_b = (DateADT *) b;
 
-	return *_a - *_b;
+	/* don't subtract, that overflows for infinite dates */
+	return (*_a > *_b) - (*_a < *_b);
 }
 
 static int
@@ -510,8 +511,27 @@ easter_holidays(DateADT day, int y, int m)
 	return false;
 }
 
-static DateADT
-ora_add_bizdays(DateADT day, int ndays)
+/*
+ * Most of the functions work with the weekday, or the year, month and day of
+ * a date, which an infinite date does not have.  Reject it the way
+ * bizdays_between() does, instead of letting j2day() and j2date() turn it
+ * into an arbitrary finite date.
+ */
+static void
+check_finite_date(DateADT day)
+{
+	if (DATE_NOT_FINITE(day))
+		ereport(ERROR,
+				(errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				 errmsg("date is out of range")));
+}
+
+/*
+ * Moves a (finite) day by ndays business days.  Returns false when the
+ * result would be outside of the range of the date type.
+ */
+static bool
+add_bizdays_internal(DateADT day, int ndays, DateADT *result)
 {
 	int			d,
 				dx;
@@ -530,6 +550,10 @@ ora_add_bizdays(DateADT day, int ndays)
 		d = (d + dx) % 7;
 		d = (d < 0) ? 6 : d;
 		day += dx;
+
+		if (!IS_VALID_DATE(day))
+			return false;
+
 		if ((1 << d) & nonbizdays)
 			continue;
 
@@ -551,7 +575,24 @@ ora_add_bizdays(DateADT day, int ndays)
 		ndays -= dx;
 	}
 
-	return day;
+	*result = day;
+
+	return true;
+}
+
+static DateADT
+ora_add_bizdays(DateADT day, int ndays)
+{
+	DateADT		result;
+
+	check_finite_date(day);
+
+	if (!add_bizdays_internal(day, ndays, &result))
+		ereport(ERROR,
+				(errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				 errmsg("date out of range")));
+
+	return result;
 }
 
 
@@ -675,11 +716,21 @@ plvdate_nearest_bizday(PG_FUNCTION_ARGS)
 	DateADT		d1,
 				d2,
 				res;
+	bool		d1_valid,
+				d2_valid;
 
-	d1 = ora_add_bizdays(dt, -1);
-	d2 = ora_add_bizdays(dt, 1);
+	check_finite_date(dt);
 
-	if ((dt - d1) > (d2 - dt))
+	/* at the ends of the range of the date type, only one of them exists */
+	d1_valid = add_bizdays_internal(dt, -1, &d1);
+	d2_valid = add_bizdays_internal(dt, 1, &d2);
+
+	if (!d1_valid && !d2_valid)
+		ereport(ERROR,
+				(errcode(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+				 errmsg("date out of range")));
+
+	if (!d1_valid || (d2_valid && (dt - d1) > (d2 - dt)))
 		res = d2;
 	else
 		res = d1;
@@ -770,6 +821,8 @@ plvdate_isbizday(PG_FUNCTION_ARGS)
 				m,
 				d;
 	holiday_desc hd;
+
+	check_finite_date(day);
 
 	if (0 != ((1 << j2day(day + POSTGRES_EPOCH_JDATE)) & nonbizdays))
 		return false;
@@ -873,6 +926,8 @@ plvdate_set_nonbizday_day(PG_FUNCTION_ARGS)
 				d;
 	holiday_desc hd;
 
+	check_finite_date(arg1);
+
 	if (arg2)
 	{
 		if (holidays_c == MAX_holidays)
@@ -943,6 +998,8 @@ plvdate_unset_nonbizday_day(PG_FUNCTION_ARGS)
 				d;
 	bool		found = false;
 	int			i;
+
+	check_finite_date(arg1);
 
 	if (arg2)
 	{
@@ -1155,6 +1212,8 @@ plvdate_days_inmonth(PG_FUNCTION_ARGS)
 				m,
 				d;
 
+	check_finite_date(day);
+
 	j2date(day + POSTGRES_EPOCH_JDATE, &y, &m, &d);
 
 	result = date2j(y, m + 1, 1) - date2j(y, m, 1);
@@ -1182,6 +1241,8 @@ plvdate_isleapyear(PG_FUNCTION_ARGS)
 				m,
 				d;
 	bool		result;
+
+	check_finite_date(day);
 
 	j2date(day + POSTGRES_EPOCH_JDATE, &y, &m, &d);
 	result = (((y % 4) == 0) && ((y % 100) != 0)) || ((y % 400) == 0);

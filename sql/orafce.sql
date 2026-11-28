@@ -1115,6 +1115,27 @@ SELECT plvdate.unset_nonbizday('2016-02-29'::date);
 SELECT plvdate.unset_nonbizday('2016-03-08'::date, true);
 SELECT plvdate.include_start(false);
 
+-- the other functions have to reject infinite dates the way bizdays_between()
+-- does.  before the fix they worked with an arbitrary date in the year
+-- 5881610, and next_bizday('infinity') returned -infinity.
+SELECT plvdate.add_bizdays('infinity', 10);
+SELECT plvdate.next_bizday('infinity');
+SELECT plvdate.prev_bizday('-infinity');
+SELECT plvdate.nearest_bizday('infinity');
+SELECT plvdate.isbizday('infinity');
+SELECT plvdate.days_inmonth('infinity');
+SELECT plvdate.isleapyear('-infinity');
+SELECT plvdate.set_nonbizday('-infinity'::date, false);
+SELECT plvdate.set_nonbizday('infinity'::date, true);
+SELECT plvdate.unset_nonbizday('infinity'::date, true);
+
+-- and must not step past the ends of the range of the date type
+SELECT plvdate.add_bizdays('5874897-12-31', 1);
+SELECT plvdate.next_bizday('5874897-12-31');
+SELECT plvdate.prev_bizday('4714-11-24 BC');
+SELECT plvdate.nearest_bizday('5874897-12-31') AS nearest_max,
+       plvdate.nearest_bizday('4714-11-24 BC') AS nearest_min;
+
 SELECT oracle.round(1.234::double precision, 2), oracle.trunc(1.234::double precision, 2);
 SELECT oracle.round(1.234::float, 2), oracle.trunc(1.234::float, 2);
 

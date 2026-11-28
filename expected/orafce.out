@@ -4810,6 +4810,43 @@ SELECT plvdate.include_start(false);
  
 (1 row)
 
+-- the other functions have to reject infinite dates the way bizdays_between()
+-- does.  before the fix they worked with an arbitrary date in the year
+-- 5881610, and next_bizday('infinity') returned -infinity.
+SELECT plvdate.add_bizdays('infinity', 10);
+ERROR:  date is out of range
+SELECT plvdate.next_bizday('infinity');
+ERROR:  date is out of range
+SELECT plvdate.prev_bizday('-infinity');
+ERROR:  date is out of range
+SELECT plvdate.nearest_bizday('infinity');
+ERROR:  date is out of range
+SELECT plvdate.isbizday('infinity');
+ERROR:  date is out of range
+SELECT plvdate.days_inmonth('infinity');
+ERROR:  date is out of range
+SELECT plvdate.isleapyear('-infinity');
+ERROR:  date is out of range
+SELECT plvdate.set_nonbizday('-infinity'::date, false);
+ERROR:  date is out of range
+SELECT plvdate.set_nonbizday('infinity'::date, true);
+ERROR:  date is out of range
+SELECT plvdate.unset_nonbizday('infinity'::date, true);
+ERROR:  date is out of range
+-- and must not step past the ends of the range of the date type
+SELECT plvdate.add_bizdays('5874897-12-31', 1);
+ERROR:  date out of range
+SELECT plvdate.next_bizday('5874897-12-31');
+ERROR:  date out of range
+SELECT plvdate.prev_bizday('4714-11-24 BC');
+ERROR:  date out of range
+SELECT plvdate.nearest_bizday('5874897-12-31') AS nearest_max,
+       plvdate.nearest_bizday('4714-11-24 BC') AS nearest_min;
+  nearest_max  |  nearest_min  
+---------------+---------------
+ 5874897-12-30 | 4714-11-25 BC
+(1 row)
+
 SELECT oracle.round(1.234::double precision, 2), oracle.trunc(1.234::double precision, 2);
  round | trunc 
 -------+-------
