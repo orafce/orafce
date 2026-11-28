@@ -791,6 +791,10 @@ dbms_sql_define_column(PG_FUNCTION_ARGS)
 	Oid			basetype;
 	int			position;
 	int			colsize;
+	bool		typisstr;
+	int32		typmod;
+	int16		typlen;
+	bool		typbyval;
 	TYPCATEGORY category;
 	bool		ispreferred;
 
@@ -802,7 +806,6 @@ dbms_sql_define_column(PG_FUNCTION_ARGS)
 				 errmsg("column position (number) is NULL")));
 
 	position = PG_GETARG_INT32(1);
-	col = get_col(c, position, true);
 
 	valtype = get_fn_expr_argtype(fcinfo->flinfo, 2);
 	if (valtype == RECORDOID)
@@ -815,13 +818,6 @@ dbms_sql_define_column(PG_FUNCTION_ARGS)
 
 	basetype = getBaseType(valtype);
 
-	if (col->typoid != InvalidOid)
-		ereport(ERROR,
-				(errcode(ERRCODE_DUPLICATE_COLUMN),
-				 errmsg("column is defined already")));
-
-	col->typoid = valtype;
-
 	if (PG_ARGISNULL(3))
 		ereport(ERROR,
 				(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
@@ -830,19 +826,35 @@ dbms_sql_define_column(PG_FUNCTION_ARGS)
 	colsize = PG_GETARG_INT32(3);
 
 	get_type_category_preferred(basetype, &category, &ispreferred);
-	col->typisstr = category == TYPCATEGORY_STRING;
-	if (col->typisstr && colsize != -1)
+	typisstr = category == TYPCATEGORY_STRING;
+	if (typisstr && colsize != -1)
 	{
-		if (unlikely(pg_add_s32_overflow(colsize, 4, &col->typmod)))
+		if (unlikely(pg_add_s32_overflow(colsize, 4, &typmod)))
 			ereport(ERROR,
 					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 					 errmsg("requested length too large")));
 	}
 	else
-		col->typmod = -1;
+		typmod = -1;
 
-	get_typlenbyval(basetype, &col->typlen, &col->typbyval);
+	get_typlenbyval(basetype, &typlen, &typbyval);
 
+	/*
+	 * Look up (or append) the column only after all the checks, so that a
+	 * failure can't leave a partially defined column behind.
+	 */
+	col = get_col(c, position, true);
+
+	if (col->typoid != InvalidOid)
+		ereport(ERROR,
+				(errcode(ERRCODE_DUPLICATE_COLUMN),
+				 errmsg("column is defined already")));
+
+	col->typoid = valtype;
+	col->typisstr = typisstr;
+	col->typmod = typmod;
+	col->typlen = typlen;
+	col->typbyval = typbyval;
 	col->rowcount = 1;
 
 	return (Datum) 0;
@@ -862,6 +874,8 @@ dbms_sql_define_array(PG_FUNCTION_ARGS)
 	int			rowcount;
 	int			index1;
 	Oid			elementtype;
+	int16		typlen;
+	bool		typbyval;
 	TYPCATEGORY category;
 	bool		ispreferred;
 
@@ -873,7 +887,6 @@ dbms_sql_define_array(PG_FUNCTION_ARGS)
 				 errmsg("column position (number) is NULL")));
 
 	position = PG_GETARG_INT32(1);
-	col = get_col(c, position, true);
 
 	valtype = get_fn_expr_argtype(fcinfo->flinfo, 2);
 	if (valtype == RECORDOID)
@@ -885,8 +898,6 @@ dbms_sql_define_array(PG_FUNCTION_ARGS)
 	if (category != TYPCATEGORY_ARRAY)
 		elog(ERROR, "defined value is not array");
 
-	col->typarrayoid = valtype;
-
 	basetype = getBaseType(valtype);
 	elementtype = get_element_type(basetype);
 
@@ -894,13 +905,6 @@ dbms_sql_define_array(PG_FUNCTION_ARGS)
 		ereport(ERROR,
 				(errcode(ERRCODE_DATATYPE_MISMATCH),
 				 errmsg("column is not a array")));
-
-	if (col->typoid != InvalidOid)
-		ereport(ERROR,
-				(errcode(ERRCODE_DUPLICATE_COLUMN),
-				 errmsg("column is defined already")));
-
-	col->typoid = elementtype;
 
 	if (PG_ARGISNULL(3))
 		ereport(ERROR,
@@ -912,15 +916,6 @@ dbms_sql_define_array(PG_FUNCTION_ARGS)
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 				 errmsg("cnt is less or equal to zero")));
-
-	/*
-	 * Oracle has not any limit of cnt value. It is a question if Orafce
-	 * should to introduce some dedicated limit for this argument. There is
-	 * possible risk, but the possibility how to build massive arrays are
-	 * already available in Postgres - like SELECT ARRAY(SELECT
-	 * generate_series(1, bignumber)). So I don't introduce any upper limit.
-	 */
-	col->rowcount = (uint64) rowcount;
 
 	if (PG_ARGISNULL(4))
 		ereport(ERROR,
@@ -938,9 +933,33 @@ dbms_sql_define_array(PG_FUNCTION_ARGS)
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("lower_bnd can be only only \"1\"")));
 
-	col->index1 = index1;
+	get_typlenbyval(elementtype, &typlen, &typbyval);
 
-	get_typlenbyval(col->typoid, &col->typlen, &col->typbyval);
+	/*
+	 * Look up (or append) the column only after all the checks, so that a
+	 * failure can't leave a partially defined column behind.
+	 */
+	col = get_col(c, position, true);
+
+	if (col->typoid != InvalidOid)
+		ereport(ERROR,
+				(errcode(ERRCODE_DUPLICATE_COLUMN),
+				 errmsg("column is defined already")));
+
+	col->typoid = elementtype;
+	col->typarrayoid = valtype;
+	col->typlen = typlen;
+	col->typbyval = typbyval;
+
+	/*
+	 * Oracle has not any limit of cnt value. It is a question if Orafce
+	 * should to introduce some dedicated limit for this argument. There is
+	 * possible risk, but the possibility how to build massive arrays are
+	 * already available in Postgres - like SELECT ARRAY(SELECT
+	 * generate_series(1, bignumber)). So I don't introduce any upper limit.
+	 */
+	col->rowcount = (uint64) rowcount;
+	col->index1 = index1;
 
 	return (Datum) 0;
 }

@@ -690,3 +690,21 @@ select dbms_sql.open_cursor() as c \gset
 call dbms_sql.parse(:c, 'insert into t_execute_cxt select generate_series(1, 5)');
 select dbms_sql.execute(:c)::text || '/' || dbms_sql.execute(:c)::text as r;
 call dbms_sql.close_cursor(:c);
+
+-- a failed define_column()/define_array() call must not leave a partially
+-- defined column behind (unpatched: cache lookup failure or assertion
+-- failure in execute())
+create temp table t_define_err(a int);
+insert into t_define_err values (10), (20), (30);
+select dbms_sql.open_cursor() as c \gset
+call dbms_sql.parse(:c, 'select a from t_define_err order by a');
+call dbms_sql.define_column(:c, 2, row(1, 2));
+call dbms_sql.define_array(:c, 1, null::int[], 0, 1);
+call dbms_sql.define_column(:c, 1, null::int);
+call dbms_sql.define_array(:c, 1, null::int[], 2, 1);
+begin;
+select dbms_sql.execute(:c);
+select dbms_sql.fetch_rows(:c);
+select dbms_sql.column_value_f(:c, 1, null::int);
+commit;
+call dbms_sql.close_cursor(:c);
