@@ -1409,13 +1409,19 @@ execute(CursorData *c)
 
 		if (has_iterator)
 		{
-			int			max_rows = -1;
+			int64		max_rows = -1;
 
 			if (has_value)
 			{
 				if (max_index1 != -1)
 				{
-					max_rows = min_index2 - max_index1 + 1;
+					/*
+					 * Elements are numbered from 1, there is no element 0
+					 * (bind_array accepts index1 = 0, though).
+					 */
+					max_index1 = Max(max_index1, 1);
+
+					max_rows = (int64) min_index2 - max_index1 + 1;
 					has_value = max_rows > 0;
 
 					if (has_value && max_index1 > 1)

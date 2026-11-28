@@ -730,3 +730,19 @@ select dbms_sql.execute(:c1) as r1, dbms_sql.execute(:c2) as r2;
 call dbms_sql.close_cursor(:c1);
 call dbms_sql.close_cursor(:c2);
 select * from t_bind_toast_out;
+
+-- bind_array() with index1 = 0 binds the elements from the first one, and
+-- the number of rows must not overflow (unpatched: 3 and 0 rows)
+create temp table t_bind_range(part int, v int);
+select dbms_sql.open_cursor() as c \gset
+call dbms_sql.parse(:c, 'insert into t_bind_range values (1, :v)');
+call dbms_sql.bind_array(:c, 'v', array[10, 20, 30, 40], 0, 2);
+select dbms_sql.execute(:c);
+call dbms_sql.parse(:c, 'insert into t_bind_range values (2, :v)');
+call dbms_sql.bind_array(:c, 'v', array[10, 20, 30, 40], 0, 2147483647);
+select dbms_sql.execute(:c);
+call dbms_sql.parse(:c, 'insert into t_bind_range values (3, :v)');
+call dbms_sql.bind_array(:c, 'v', array[10, 20, 30, 40], 0, 0);
+select dbms_sql.execute(:c);
+call dbms_sql.close_cursor(:c);
+select part, array_agg(v order by v) from t_bind_range group by part order by part;
