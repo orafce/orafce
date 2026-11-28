@@ -1456,6 +1456,13 @@ set orafce.nls_date_format = 'dd-mm-rr';
 select oracle.to_date('01-02-55') = make_date(rr_year(55), 2, 1) as nls_date_format;
 reset orafce.nls_date_format;
 
+-- the check of oracle_compatibility_date_limit uses the adjusted year
+-- (unpatched: two digit years with rrrr are rejected as dates before 1100)
+set orafce.oracle_compatibility_date_limit to on;
+select bool_and(oracle.to_date('01.02.' || lpad(yy::text, 2, '0'), 'dd.mm.rrrr') = make_date(rr_year(yy), 2, 1)) as rrrr_date_limit
+  from generate_series(0, 99) yy;
+set orafce.oracle_compatibility_date_limit to off;
+
 drop function rr_year(int);
 
 select oracle.trunc(current_date, '');

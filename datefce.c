@@ -987,8 +987,8 @@ _orafce_to_date_fmt(text *date_txt, text *fmt_txt)
 	/* refresh ts_tz when ts was changed */
 	if (_ts != ts)
 	{
-		ts_tz = DatumGetTimestamp(DirectFunctionCall1(timestamp_timestamptz, ts));
 		ts = _ts;
+		ts_tz = DatumGetTimestamp(DirectFunctionCall1(timestamp_timestamptz, ts));
 	}
 
 	/*
