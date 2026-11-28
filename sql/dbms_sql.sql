@@ -682,3 +682,11 @@ call dbms_sql.close_cursor(:c);
 
 commit;
 
+
+-- execute() of a statement without result columns has to restore the
+-- caller's memory context (unpatched: assertion failure)
+create temp table t_execute_cxt(a int);
+select dbms_sql.open_cursor() as c \gset
+call dbms_sql.parse(:c, 'insert into t_execute_cxt select generate_series(1, 5)');
+select dbms_sql.execute(:c)::text || '/' || dbms_sql.execute(:c)::text as r;
+call dbms_sql.close_cursor(:c);

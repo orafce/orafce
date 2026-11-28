@@ -1473,8 +1473,6 @@ execute(CursorData *c)
 
 		SPI_finish();
 
-		MemoryContextSwitchTo(oldcxt);
-
 		return result;
 	}
 
