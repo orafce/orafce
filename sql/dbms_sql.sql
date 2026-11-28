@@ -708,3 +708,25 @@ select dbms_sql.fetch_rows(:c);
 select dbms_sql.column_value_f(:c, 1, null::int);
 commit;
 call dbms_sql.close_cursor(:c);
+
+-- a bound value must not depend on the row it was read from (unpatched:
+-- execute() fails with "missing chunk number 0 for toast value ...")
+create temp table t_bind_toast(v text, a text[]);
+alter table t_bind_toast alter column v set storage external,
+  alter column a set storage external;
+insert into t_bind_toast
+  values (repeat('x', 6400), array[repeat('y', 1000), repeat('z', 1000)]);
+create temp table t_bind_toast_out(len int);
+create function pg_temp.bind_array_f(c int, a text[]) returns void
+  language sql as $$ call dbms_sql.bind_array(c, 'v', a) $$;
+select dbms_sql.open_cursor() as c1 \gset
+call dbms_sql.parse(:c1, 'insert into t_bind_toast_out values (length(:v))');
+select dbms_sql.bind_variable_f(:c1, 'v', v) from t_bind_toast;
+select dbms_sql.open_cursor() as c2 \gset
+call dbms_sql.parse(:c2, 'insert into t_bind_toast_out values (length(:v))');
+select pg_temp.bind_array_f(:c2, a) from t_bind_toast;
+truncate t_bind_toast;
+select dbms_sql.execute(:c1) as r1, dbms_sql.execute(:c2) as r2;
+call dbms_sql.close_cursor(:c1);
+call dbms_sql.close_cursor(:c2);
+select * from t_bind_toast_out;

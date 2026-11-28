@@ -572,14 +572,23 @@ bind_variable(PG_FUNCTION_ARGS)
 
 	if (!PG_ARGISNULL(2))
 	{
+		Datum		value = PG_GETARG_DATUM(2);
 		MemoryContext oldcxt;
+
+		/*
+		 * The value is used only when the statement is executed, possibly in
+		 * a later transaction.  A TOAST pointer could refer to a row that no
+		 * longer exists by then, so store the detoasted value.
+		 */
+		if (!is_unknown && var->typlen == -1)
+			value = PointerGetDatum(PG_DETOAST_DATUM_PACKED(value));
 
 		oldcxt = MemoryContextSwitchTo(c->cursor_cxt);
 
 		if (is_unknown)
-			var->value = CStringGetTextDatum(DatumGetPointer(PG_GETARG_DATUM(2)));
+			var->value = CStringGetTextDatum(DatumGetPointer(value));
 		else
-			var->value = datumCopy(PG_GETARG_DATUM(2), var->typbyval, var->typlen);
+			var->value = datumCopy(value, var->typbyval, var->typlen);
 
 		var->isnull = false;
 
@@ -666,13 +675,17 @@ bind_array(FunctionCallInfo fcinfo, int index1, int index2)
 
 	if (!PG_ARGISNULL(2))
 	{
+		Datum		value;
 		MemoryContext oldcxt;
 
 		get_typlenbyval(var->typoid, &var->typlen, &var->typbyval);
 
+		/* store the detoasted value, see bind_variable() */
+		value = PointerGetDatum(PG_DETOAST_DATUM_PACKED(PG_GETARG_DATUM(2)));
+
 		oldcxt = MemoryContextSwitchTo(c->cursor_cxt);
 
-		var->value = datumCopy(PG_GETARG_DATUM(2), var->typbyval, var->typlen);
+		var->value = datumCopy(value, var->typbyval, var->typlen);
 
 		var->isnull = false;
 
