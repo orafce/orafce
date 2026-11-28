@@ -441,6 +441,9 @@ holiday_desc_comp(const void *a, const void *b)
 }
 
 
+/*
+ * Easter Sunday by Carter's algorithm, which is valid for 1900 - 2099.
+ */
 static void
 calc_easter_sunday(int year, int *dd, int *mm)
 {
@@ -457,7 +460,7 @@ calc_easter_sunday(int year, int *dd, int *mm)
 
 	b = 255 - 11 * (year % 19);
 	d = ((b - 21) % 30) + 21;
-	if (d > 38)
+	if (d > 48)
 		d -= 1;
 	e = (year + year / 4 + d + 1) % 7;
 	q = d + 7 - e;

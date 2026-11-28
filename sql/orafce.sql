@@ -1136,6 +1136,28 @@ SELECT plvdate.prev_bizday('4714-11-24 BC');
 SELECT plvdate.nearest_bizday('5874897-12-31') AS nearest_max,
        plvdate.nearest_bizday('4714-11-24 BC') AS nearest_min;
 
+-- Easter Sunday 2025 was on April 20.  before the fix plvdate put it a week
+-- earlier, and so it did in 1906, 1930, 1957, 2001, 2052, 2055, 2079 and 2096.
+SELECT plvdate.isbizday('2025-04-18') AS good_friday_2025,
+       plvdate.isbizday('2025-04-21') AS easter_monday_2025,
+       plvdate.isbizday('2025-04-11') AS friday_before,
+       plvdate.isbizday('2025-04-14') AS monday_before;
+
+-- compare with the anonymous Gregorian algorithm (Meeus/Jones/Butcher) in all
+-- the years plvdate supports
+SELECT y AS year, easter
+  FROM generate_series(1900, 2099) AS y,
+       LATERAL (SELECT y % 19 AS a, y / 100 AS b, y % 100 AS c) s1,
+       LATERAL (SELECT b / 4 AS d, b % 4 AS e, (b + 8) / 25 AS f) s2,
+       LATERAL (SELECT (b - f + 1) / 3 AS g) s3,
+       LATERAL (SELECT (19 * a + b - d - g + 15) % 30 AS h, c / 4 AS i, c % 4 AS k) s4,
+       LATERAL (SELECT (32 + 2 * e + 2 * i - h - k) % 7 AS l) s5,
+       LATERAL (SELECT (a + 11 * h + 22 * l) / 451 AS m) s6,
+       LATERAL (SELECT make_date(y, (h + l - 7 * m + 114) / 31,
+                                 (h + l - 7 * m + 114) % 31 + 1) AS easter) s7
+ WHERE plvdate.isbizday(easter - 2) OR plvdate.isbizday(easter + 1)
+    OR NOT plvdate.isbizday(easter - 9) OR NOT plvdate.isbizday(easter - 6);
+
 SELECT oracle.round(1.234::double precision, 2), oracle.trunc(1.234::double precision, 2);
 SELECT oracle.round(1.234::float, 2), oracle.trunc(1.234::float, 2);
 
