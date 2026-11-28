@@ -47,3 +47,9 @@ SELECT set_nls_sort('en_US.utf8');
 SELECT * FROM test_sort ORDER BY NLSSORT(name);
 INSERT INTO test_sort VALUES(NULL);
 SELECT * FROM test_sort ORDER BY NLSSORT(name);
+-- the locale may be a value with a short (1-byte) varlena header
+SELECT set_nls_sort('C');
+CREATE TABLE test_locale (locale TEXT);
+INSERT INTO test_locale VALUES ('en_US.utf8');
+SELECT set_nls_sort(locale) FROM test_locale;
+SELECT * FROM test_sort ORDER BY NLSSORT(name);

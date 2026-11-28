@@ -270,15 +270,21 @@ Datum
 ora_set_nls_sort(PG_FUNCTION_ARGS)
 {
 	text	   *arg = PG_GETARG_TEXT_PP(0);
+	int			len = VARSIZE_ANY_EXHDR(arg);
+	text	   *locale;
+
+	/*
+	 * The argument may have a short (1-byte) header, so it can't be copied
+	 * as a whole using VARSIZE().  Store it with a regular 4-byte header.
+	 */
+	locale = (text *) MemoryContextAlloc(TopMemoryContext, len + VARHDRSZ);
+	SET_VARSIZE(locale, len + VARHDRSZ);
+	memcpy(VARDATA(locale), VARDATA_ANY(arg), len);
 
 	if (def_locale != NULL)
-	{
 		pfree(def_locale);
-		def_locale = NULL;
-	}
 
-	def_locale = (text *) MemoryContextAlloc(TopMemoryContext, VARSIZE(arg));
-	memcpy(def_locale, arg, VARSIZE(arg));
+	def_locale = locale;
 
 	PG_RETURN_VOID();
 }
