@@ -55,71 +55,88 @@ orafce_to_char_int8(PG_FUNCTION_ARGS)
 	PG_RETURN_TEXT_P(cstring_to_text(buf->data));
 }
 
+/*
+ * Returns a copy of the output of float4out/float8out/numeric_out, with the
+ * '.' replaced by the decimal point of LC_NUMERIC.
+ *
+ * PGLC_localeconv() returns the decimal point converted to the database
+ * encoding, and it can be a multibyte string (e.g. U+066B ARABIC DECIMAL
+ * SEPARATOR), so the whole string has to be copied, not just its first
+ * byte.
+ */
+static text *
+localized_number_to_text(const char *str)
+{
+	struct lconv *lconv = PGLC_localeconv();
+	const char *decimal_point = lconv->decimal_point;
+	StringInfoData buf;
+	const char *p;
+
+	if (*decimal_point == '\0')
+		decimal_point = ".";
+
+	initStringInfo(&buf);
+
+	for (p = str; *p; p++)
+	{
+		if (*p == '.')
+			appendStringInfoString(&buf, decimal_point);
+		else
+			appendStringInfoChar(&buf, *p);
+	}
+
+	return cstring_to_text_with_len(buf.data, buf.len);
+}
+
 Datum
 orafce_to_char_float4(PG_FUNCTION_ARGS)
 {
-	char	   *p;
 	char	   *result;
-	struct lconv *lconv = PGLC_localeconv();
 
 	result = DatumGetCString(DirectFunctionCall1(float4out, PG_GETARG_DATUM(0)));
 
-	for (p = result; *p; p++)
-		if (*p == '.')
-			*p = lconv->decimal_point[0];
-
-	PG_RETURN_TEXT_P(cstring_to_text(result));
+	PG_RETURN_TEXT_P(localized_number_to_text(result));
 }
 
 Datum
 orafce_to_char_float8(PG_FUNCTION_ARGS)
 {
-	char	   *p;
 	char	   *result;
-	struct lconv *lconv = PGLC_localeconv();
 
 	result = DatumGetCString(DirectFunctionCall1(float8out, PG_GETARG_DATUM(0)));
 
-	for (p = result; *p; p++)
-		if (*p == '.')
-			*p = lconv->decimal_point[0];
-
-	PG_RETURN_TEXT_P(cstring_to_text(result));
+	PG_RETURN_TEXT_P(localized_number_to_text(result));
 }
 
 Datum
 orafce_to_char_numeric(PG_FUNCTION_ARGS)
 {
 	Numeric		arg0 = PG_GETARG_NUMERIC(0);
-	StringInfo	buf = makeStringInfo();
-	struct lconv *lconv = PGLC_localeconv();
-	char	   *p;
-	char	   *decimal = NULL;
+	char	   *result;
+	char	   *decimal;
 
-	appendStringInfoString(buf, DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(arg0))));
-
-	for (p = buf->data; *p; p++)
-		if (*p == '.')
-		{
-			*p = lconv->decimal_point[0];
-			decimal = p;		/* save decimal point position for the next
-								 * loop */
-		}
+	result = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(arg0)));
 
 	/*
 	 * Simulate the default Oracle to_char template (TM9 - Text Minimum) by
 	 * removing unneeded digits after the decimal point; if no digits are
 	 * left, then remove the decimal point too
 	 */
-	for (p = buf->data + buf->len - 1; decimal && p >= decimal; p--)
+	decimal = strchr(result, '.');
+	if (decimal)
 	{
-		if (*p == '0' || *p == lconv->decimal_point[0])
-			*p = 0;
-		else
-			break;				/* non-zero digit found, exit the loop */
+		char	   *end = decimal + strlen(decimal);
+
+		while (end > decimal + 1 && end[-1] == '0')
+			end--;
+
+		if (end == decimal + 1)
+			end = decimal;
+
+		*end = '\0';
 	}
 
-	PG_RETURN_TEXT_P(cstring_to_text(buf->data));
+	PG_RETURN_TEXT_P(localized_number_to_text(result));
 }
 
 /********************************************************************
@@ -162,23 +179,54 @@ Datum
 orafce_to_number(PG_FUNCTION_ARGS)
 {
 	text	   *arg0 = PG_GETARG_TEXT_PP(0);
-	char	   *buf;
+	char	   *str;
 	struct lconv *lconv = PGLC_localeconv();
+	const char *decimal_point = lconv->decimal_point;
+	const char *thousands_sep = lconv->thousands_sep;
+	size_t		decimal_point_len = strlen(decimal_point);
+	size_t		thousands_sep_len = strlen(thousands_sep);
+	StringInfoData buf;
 	Numeric		res;
 	char	   *p;
 
 	if (VARSIZE_ANY_EXHDR(arg0) == 0)
 		PG_RETURN_NULL();
 
-	buf = text_to_cstring(arg0);
+	str = text_to_cstring(arg0);
+	initStringInfo(&buf);
 
-	for (p = buf; *p; p++)
-		if (*p == lconv->decimal_point[0] && lconv->decimal_point[0])
-			*p = '.';
-		else if (*p == lconv->thousands_sep[0] && lconv->thousands_sep[0])
-			*p = ',';
+	/*
+	 * Replace the decimal point and the thousands separator of LC_NUMERIC
+	 * with the characters used by numeric_in().  Both can be multibyte
+	 * strings, so compare whole strings, and step over the other characters
+	 * one character (not byte) at a time, so that a separator can't be
+	 * matched inside another multibyte character.
+	 */
+	p = str;
+	while (*p)
+	{
+		if (decimal_point_len > 0 &&
+			strncmp(p, decimal_point, decimal_point_len) == 0)
+		{
+			appendStringInfoChar(&buf, '.');
+			p += decimal_point_len;
+		}
+		else if (thousands_sep_len > 0 &&
+				 strncmp(p, thousands_sep, thousands_sep_len) == 0)
+		{
+			appendStringInfoChar(&buf, ',');
+			p += thousands_sep_len;
+		}
+		else
+		{
+			int			len = strnlen(p, pg_mblen(p));
 
-	res = DatumGetNumeric(DirectFunctionCall3(numeric_in, CStringGetDatum(buf), 0, -1));
+			appendBinaryStringInfo(&buf, p, len);
+			p += len;
+		}
+	}
+
+	res = DatumGetNumeric(DirectFunctionCall3(numeric_in, CStringGetDatum(buf.data), 0, -1));
 
 	PG_RETURN_NUMERIC(res);
 }
