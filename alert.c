@@ -52,6 +52,7 @@ typedef struct alert_signal_data
 	text	   *event;
 	text	   *message;
 	SubTransactionId subid;
+	bool		delivered;
 	struct alert_signal_data *next;
 } alert_signal_data;
 
@@ -509,102 +510,149 @@ find_and_remove_message_item(int message_id, int sid,
 
 /*
  * Queue mustn't to contain duplicate messages
+ *
+ * This is called from the commit callback, when the transaction is already
+ * committed, so it must not throw an error.  All the shared memory is
+ * allocated by ora_salloc(), which returns NULL when there is no free block,
+ * before anything is linked into the shared structures.  If an allocation
+ * fails, the blocks allocated so far are released and false is returned.
+ * ora_salloc() does throw an error for blocks larger than MAX_SIZE, so the
+ * length of the message has to be checked in advance (dbms_alert.signal()
+ * does that).
  */
-static void
+static bool
 create_message(text *event_name, text *message)
 {
 	int			event_id;
 	alert_event *ev;
-	message_item *msg_item = NULL;
+	message_item *msg_item;
+	message_echo *echoes[MAX_LOCKS];
+	int			echo_locks[MAX_LOCKS];
+	int			nechoes = 0;
+	int			i,
+				j,
+				k;
 
-	find_event(event_name, false, &event_id);
+	ev = find_event(event_name, false, &event_id);
 
-	/* process event only when any recipient exitsts */
-	if (NULL != (ev = find_event(event_name, false, &event_id)))
+	/* process event only when any recipient exists */
+	if (ev == NULL || ev->receivers_number == 0)
+		return true;
+
+	msg_item = ev->messages;
+	while (msg_item != NULL)
 	{
-		if (ev->receivers_number > 0)
+		if (msg_item->message == NULL && message == NULL)
+			return true;
+
+		if (msg_item->message != NULL && message != NULL)
+			if (0 == textcmpm(message, msg_item->message))
+				return true;
+
+		msg_item = msg_item->next_message;
+	}
+
+	msg_item = ora_salloc(sizeof(message_item));
+	if (msg_item == NULL)
+		return false;
+
+	msg_item->message = NULL;
+	msg_item->receivers = ora_salloc(ev->receivers_number * sizeof(int));
+	if (msg_item->receivers == NULL)
+		goto out_of_memory;
+
+	if (message != NULL)
+	{
+		int			len = VARSIZE_ANY_EXHDR(message);
+
+		msg_item->message = ora_salloc(len + 1);
+		if (msg_item->message == NULL)
+			goto out_of_memory;
+
+		memcpy(msg_item->message, VARDATA_ANY(message), len);
+		msg_item->message[len] = '\0';
+	}
+
+	msg_item->receivers_number = ev->receivers_number;
+	msg_item->message_id = event_id;
+
+	/*
+	 * Allocate the echoes.  A session has at most one lock, and an event has
+	 * at most MAX_LOCKS receivers, so there are at most MAX_LOCKS echoes.
+	 */
+	for (i = j = 0; j < ev->max_receivers; j++)
+	{
+		if (ev->receivers[j] != NOT_USED)
 		{
-			int			i,
-						j,
-						k;
-
-			msg_item = ev->messages;
-			while (msg_item != NULL)
-			{
-				if (msg_item->message == NULL && message == NULL)
-					return;
-
-				if (msg_item->message != NULL && message != NULL)
-					if (0 == textcmpm(message, msg_item->message))
-						return;
-
-				msg_item = msg_item->next_message;
-			}
-
-			msg_item = salloc(sizeof(message_item));
-
-			msg_item->receivers = salloc(ev->receivers_number * sizeof(int));
-			msg_item->receivers_number = ev->receivers_number;
-
-			if (message != NULL)
-				msg_item->message = ora_scstring(message);
-			else
-				msg_item->message = NULL;
-
-			msg_item->message_id = event_id;
-			for (i = j = 0; j < ev->max_receivers; j++)
-			{
-				if (ev->receivers[j] != NOT_USED)
+			msg_item->receivers[i++] = ev->receivers[j];
+			for (k = 0; k < MAX_LOCKS; k++)
+				if (locks[k].sid == ev->receivers[j])
 				{
-					msg_item->receivers[i++] = ev->receivers[j];
-					for (k = 0; k < MAX_LOCKS; k++)
-						if (locks[k].sid == ev->receivers[j])
-						{
-							/* create echo */
+					echoes[nechoes] = ora_salloc(sizeof(message_echo));
+					if (echoes[nechoes] == NULL)
+						goto out_of_memory;
 
-							message_echo *echo = salloc(sizeof(message_echo));
-
-							echo->message = msg_item;
-							echo->message_id = event_id;
-							echo->next_echo = NULL;
-
-							if (locks[k].echo == NULL)
-								locks[k].echo = echo;
-							else
-							{
-								message_echo *p;
-
-								p = locks[k].echo;
-
-								while (p->next_echo != NULL)
-									p = p->next_echo;
-
-								p->next_echo = echo;
-							}
-						}
+					echo_locks[nechoes++] = k;
+					break;
 				}
-			}
-
-			msg_item->next_message = NULL;
-			if (ev->messages == NULL)
-			{
-				msg_item->prev_message = NULL;
-				ev->messages = msg_item;
-			}
-			else
-			{
-				message_item *p;
-
-				p = ev->messages;
-				while (p->next_message != NULL)
-					p = p->next_message;
-
-				p->next_message = msg_item;
-				msg_item->prev_message = p;
-			}
-
 		}
 	}
+
+	/* everything is allocated, link the echoes and the message */
+	for (i = 0; i < nechoes; i++)
+	{
+		message_echo *echo = echoes[i];
+		alert_lock *lock = &locks[echo_locks[i]];
+
+		echo->message = msg_item;
+		echo->message_id = event_id;
+		echo->next_echo = NULL;
+
+		if (lock->echo == NULL)
+			lock->echo = echo;
+		else
+		{
+			message_echo *p;
+
+			p = lock->echo;
+
+			while (p->next_echo != NULL)
+				p = p->next_echo;
+
+			p->next_echo = echo;
+		}
+	}
+
+	msg_item->next_message = NULL;
+	if (ev->messages == NULL)
+	{
+		msg_item->prev_message = NULL;
+		ev->messages = msg_item;
+	}
+	else
+	{
+		message_item *p;
+
+		p = ev->messages;
+		while (p->next_message != NULL)
+			p = p->next_message;
+
+		p->next_message = msg_item;
+		msg_item->prev_message = p;
+	}
+
+	return true;
+
+out_of_memory:
+	while (nechoes > 0)
+		ora_sfree(echoes[--nechoes]);
+	if (msg_item->message != NULL)
+		ora_sfree(msg_item->message);
+	if (msg_item->receivers != NULL)
+		ora_sfree(msg_item->receivers);
+	ora_sfree(msg_item);
+
+	return false;
 }
 
 #define WATCH_PRE(t, et, c) \
@@ -1042,21 +1090,46 @@ orafce_xact_cb(XactEvent event, void *arg)
 	}
 	else if (event == XACT_EVENT_COMMIT && signals)
 	{
+		/*
+		 * The transaction is already committed, so nothing here may throw an
+		 * error (it would be promoted to PANIC).  dbms_alert.signal() has
+		 * attached the shared memory, and checked the length of the
+		 * messages, so create_message() can only fail when the shared memory
+		 * is full.  Such signals are lost, and reported by a warning once
+		 * the lock is released.
+		 */
 		if (ora_lock_shmem(orafce_shmemmsgsz, MAX_PIPES, MAX_EVENTS, MAX_LOCKS, false))
 		{
-			alert_signal_data *signal = signals;
+			alert_signal_data *signal;
+			bool		lost = false;
 
-			while (signal)
+			for (signal = signals; signal; signal = signal->next)
 			{
-				create_message(signal->event, signal->message);
-				signal = signal->next;
+				signal->delivered = create_message(signal->event, signal->message);
+				if (!signal->delivered)
+					lost = true;
 			}
-
-			signals = NULL;
 
 			LWLockRelease(shmem_lockid);
 
 			ConditionVariableBroadcast(alert_cv);
+
+			/* raise warning when some message cannot be delivered */
+			if (lost)
+			{
+				for (signal = signals; signal; signal = signal->next)
+				{
+					if (!signal->delivered)
+						ereport(WARNING,
+								(errcode(ERRCODE_OUT_OF_MEMORY),
+								 errmsg("could not deliver alert \"%.*s\"",
+										(int) VARSIZE_ANY_EXHDR(signal->event),
+										VARDATA_ANY(signal->event)),
+								 errdetail("Not enough shared memory for dbms_alert messages.")));
+				}
+			}
+
+			signals = NULL;
 		}
 	}
 
@@ -1149,6 +1222,26 @@ dbms_alert_signal(PG_FUNCTION_ARGS)
 	event = PG_GETARG_TEXT_PP(0);
 	message = (!PG_ARGISNULL(1)) ? PG_GETARG_TEXT_PP(1) : NULL;
 
+	/*
+	 * The message is copied to shared memory at commit, when it is too late
+	 * to report errors.  Check now that it is not larger than the largest
+	 * block the shared memory allocator supports (including the terminating
+	 * zero).
+	 */
+	if (message != NULL && VARSIZE_ANY_EXHDR(message) >= MAX_SIZE)
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("message is too long"),
+				 errdetail("The maximum length of a message is %d bytes.",
+						   MAX_SIZE - 1)));
+
+	/* for the same reason, attach the shared memory now */
+	if (shmem_lockid == NULL)
+	{
+		ora_lock_shmem(orafce_shmemmsgsz, MAX_PIPES, MAX_EVENTS, MAX_LOCKS, false);
+		LWLockRelease(shmem_lockid);
+	}
+
 	if (local_buf_lxid != CURRENT_LXID)
 	{
 		local_buf_cxt = AllocSetContextCreate(TopTransactionContext,
@@ -1189,6 +1282,7 @@ dbms_alert_signal(PG_FUNCTION_ARGS)
 	new_signal->event = TextPCopy(event);
 	new_signal->message = message ? TextPCopy(message) : NULL;
 	new_signal->subid = subid;
+	new_signal->delivered = false;
 	new_signal->next = NULL;
 
 	MemoryContextSwitchTo(oldcxt);

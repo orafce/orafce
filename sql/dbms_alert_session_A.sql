@@ -84,3 +84,6 @@ SELECT dbms_alert.signal('a2','Msg2 for a2');
 
 /* cleanup */
 SELECT dbms_alert.removeall();
+
+/* Test: a message too long for the shared memory is rejected by signal() */
+SELECT dbms_alert.signal('a5', repeat('x', 100000));

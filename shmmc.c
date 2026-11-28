@@ -37,8 +37,6 @@ typedef struct
 	vardata		data[1];		/* flexible array member */
 } mem_desc;
 
-#define MAX_SIZE 82688
-
 static size_t asize[] =
 {
 	32,

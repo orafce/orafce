@@ -163,3 +163,7 @@ SELECT dbms_alert.removeall();
  
 (1 row)
 
+/* Test: a message too long for the shared memory is rejected by signal() */
+SELECT dbms_alert.signal('a5', repeat('x', 100000));
+ERROR:  message is too long
+DETAIL:  The maximum length of a message is 82687 bytes.

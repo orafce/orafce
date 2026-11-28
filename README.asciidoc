@@ -555,6 +555,11 @@ Signals are delivered only when the signaling transaction commits. Signals
 queued after a savepoint are discarded if that savepoint is rolled back;
 releasing a savepoint defers delivery until the outer transaction commits.
 
+Messages are stored in the orafce shared memory, which is also used by
+dbms_pipe. A message can be at most 82687 bytes long. When the shared
+memory is full at the time of commit, the signal is not delivered and a
+warning is reported (the transaction itself commits).
+
 ----
 -- Session A
 select dbms_alert.register('boo');
