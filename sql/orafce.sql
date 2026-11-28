@@ -671,6 +671,24 @@ SELECT dump('2008-10-10'::date) ~ E'^Typ=1082 Len=4: \\d+(,\\d+){3}$' AS t;
 SELECT dump('2008-10-10'::timestamp) ~ E'^Typ=1114 Len=8: \\d+(,\\d+){7}$' AS t;
 SELECT dump('2009-10-10'::timestamp) ~ E'^Typ=1114 Len=8: \\d+(,\\d+){7}$' AS t;
 
+-- the result must not depend on how the value is stored
+CREATE TEMP TABLE dump_t(ext text, cmp text, short text);
+ALTER TABLE dump_t ALTER COLUMN ext SET STORAGE EXTERNAL;
+INSERT INTO dump_t VALUES (repeat('a', 6000), repeat('b', 100000), 'abc');
+SELECT dump(ext) = dump(repeat('a', 6000)) AS external,
+       dump(cmp) = dump(repeat('b', 100000)) AS compressed,
+       dump(short) = dump('abc'::text) AS short
+  FROM dump_t;
+CREATE FUNCTION pg_temp.dump_expanded() RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE
+  a int[] := ARRAY[1, 2, 3];
+BEGIN
+  a[4] := 4;   -- makes "a" an expanded array
+  RETURN dump(a) = dump(ARRAY[1, 2, 3, 4]);
+END $$;
+SELECT pg_temp.dump_expanded() AS expanded;
+DROP TABLE dump_t;
+
 -- Tests for to_multi_byte
 SELECT to_multi_byte('123$test');
 -- Check internal representation difference

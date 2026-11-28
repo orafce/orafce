@@ -625,6 +625,15 @@ orafce_dump(PG_FUNCTION_ARGS)
 	format = PG_GETARG_IF_EXISTS(1, INT32, 10);
 
 	get_typlenbyval(valtype, &typlen, &typbyval);
+
+	/*
+	 * Print the plain representation of a varlena value, not a TOAST pointer,
+	 * an expanded object pointer or compressed data, so that the result does
+	 * not depend on how the value happens to be stored.
+	 */
+	if (typlen == -1)
+		value = PointerGetDatum(PG_DETOAST_DATUM(value));
+
 	length = datumGetSize(value, typbyval, typlen);
 
 	initStringInfo(&str);
