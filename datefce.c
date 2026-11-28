@@ -136,10 +136,11 @@ PG_FUNCTION_INFO_V1(orafce_sys_extract_utc_oracle_date);
 
 /*
  * next_day() and last_day() shift a day number that j2date() and date2j()
- * produced, so the result can leave the range the DATE type supports.  Report
- * that the way DATE + INTEGER does instead of returning a day number that the
- * type cannot read back.  The argument is int64 so that the caller cannot
- * overflow the addition before the check runs.
+ * produced, and trunc() and round() move it to the start of a week, month,
+ * quarter, year or century, so the result can leave the range the DATE type
+ * supports.  Report that the way DATE + INTEGER does instead of returning a
+ * day number that the type cannot read back.  The argument is int64 so that
+ * the caller cannot overflow the addition before the check runs.
  */
 static DateADT
 checked_date(int64 day)
@@ -1091,8 +1092,11 @@ ora_date_trunc(PG_FUNCTION_ARGS)
 
 	CHECK_SEQ_SEARCH(f, "round/trunc format string");
 
+	if (DATE_NOT_FINITE(day))
+		PG_RETURN_DATEADT(day);
+
 	result = _ora_date_trunc(day, f);
-	PG_RETURN_DATEADT(result);
+	PG_RETURN_DATEADT(checked_date(result));
 }
 
 /*
@@ -1259,8 +1263,11 @@ ora_date_round(PG_FUNCTION_ARGS)
 
 	CHECK_SEQ_SEARCH(f, "round/trunc format string");
 
+	if (DATE_NOT_FINITE(day))
+		PG_RETURN_DATEADT(day);
+
 	result = _ora_date_round(day, f);
-	PG_RETURN_DATEADT(result);
+	PG_RETURN_DATEADT(checked_date(result));
 }
 
 #define NOT_ROUND_MDAY(_p_) \

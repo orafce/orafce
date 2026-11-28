@@ -1416,6 +1416,22 @@ select oracle.last_day(date '4713-01-01 bc') = date '4713-01-31 bc';
 select oracle.months_between(date '2024-03-31', date '2024-02-29') = 1;
 select oracle.months_between(date '2024-01-01', date '2024-03-01') = -2;
 
+-- trunc() and round() with a format have to return an infinite date unchanged,
+-- and refuse a result outside of the range of the date type.  before the fix
+-- trunc(date 'infinity', 'YEAR') returned 5881610-01-01, and
+-- round(date '5874897-12-31', 'YEAR') returned 5874898-01-01, which date_in
+-- rejects.
+select oracle.trunc(date 'infinity', 'YEAR') = date 'infinity' as trunc_inf,
+       oracle.round(date 'infinity', 'YEAR') = date 'infinity' as round_inf,
+       oracle.trunc(date '-infinity', 'CC') = date '-infinity' as trunc_minus_inf,
+       oracle.round(date '-infinity', 'MONTH') = date '-infinity' as round_minus_inf;
+select oracle.round(date '5874897-12-31', 'YEAR');
+select oracle.round(date '5874897-12-31', 'CC');
+select oracle.trunc(date '4714-11-24 BC', 'CC');
+select oracle.trunc(date '4714-11-24 BC', 'DAY');
+select oracle.trunc(date '5874897-12-31', 'YEAR') = date '5874897-01-01' as trunc_max_year,
+       oracle.round(date '4714-11-24 BC', 'YEAR') = date '4713-01-01 BC' as round_min_year;
+
 
 -- RR and RRRR elements of the to_date() format
 
