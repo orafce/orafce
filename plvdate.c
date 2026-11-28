@@ -582,11 +582,16 @@ ora_diff_bizdays(DateADT day1, DateADT day2)
 		day2 = aux_day;
 	}
 
-	/* d is incremented on start of cycle, so now I have to decrease one */
-	d = j2day(day1 + POSTGRES_EPOCH_JDATE - 1);
+	/*
+	 * day1 and d are incremented on start of cycle, so start one day
+	 * earlier, so that the weekday, the exceptions and the holidays are all
+	 * tested for the same day.
+	 */
+	day1 -= 1;
+	d = j2day(day1 + POSTGRES_EPOCH_JDATE);
 	ndays = 0;
 
-	while (day1 <= day2)
+	while (day1 < day2)
 	{
 		CHECK_FOR_INTERRUPTS();
 

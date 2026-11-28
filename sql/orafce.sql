@@ -1097,6 +1097,24 @@ SELECT plvdate.include_start(false);
 SELECT plvdate.bizdays_between('2016-02-24','2016-02-26');
 SELECT plvdate.bizdays_between('2016-02-21','2016-02-27');
 
+-- the exceptions and the holidays of a day have to apply to that day.  before
+-- the fix bizdays_between() tested the weekday of each day, but the exceptions
+-- and the holidays of the day after it.
+SELECT plvdate.include_start(true);
+SELECT plvdate.set_nonbizday('2016-02-29'::date);		-- Monday, once
+SELECT plvdate.set_nonbizday('2016-03-08'::date, true);	-- Tuesday, every year
+SELECT r.day1, r.day2,
+       plvdate.bizdays_between(r.day1, r.day2) AS bizdays,
+       (SELECT count(*) FROM generate_series(r.day1, r.day2, interval '1 day') d
+         WHERE plvdate.isbizday(d::date)) AS expected
+  FROM (VALUES (date '2016-02-29', date '2016-02-29'),
+               (date '2016-02-26', date '2016-03-04'),
+               (date '2016-03-07', date '2016-03-07'),
+               (date '2016-03-07', date '2016-03-11')) r(day1, day2);
+SELECT plvdate.unset_nonbizday('2016-02-29'::date);
+SELECT plvdate.unset_nonbizday('2016-03-08'::date, true);
+SELECT plvdate.include_start(false);
+
 SELECT oracle.round(1.234::double precision, 2), oracle.trunc(1.234::double precision, 2);
 SELECT oracle.round(1.234::float, 2), oracle.trunc(1.234::float, 2);
 
