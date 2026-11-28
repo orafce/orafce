@@ -113,8 +113,8 @@ typedef struct
 	Oid			uid;
 	struct _queue_item *items;
 	struct _queue_item *last_item;
-	int16		count;
-	int16		limit;
+	int32		count;
+	int32		limit;
 	int			size;
 } orafce_pipe;
 

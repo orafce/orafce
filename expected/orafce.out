@@ -811,6 +811,58 @@ select name, items, "limit", private, owner from dbms_pipe.db_pipes where name =
 ------+-------+-------+---------+-------
 (0 rows)
 
+-- the limit of a pipe is not truncated to 16 bits (unpatched: the limits
+-- are -25536 and NULL, and the first message is refused)
+select dbms_pipe.create_pipe('test_limit_a', 40000);
+ create_pipe 
+-------------
+ 
+(1 row)
+
+select dbms_pipe.pack_message('x');
+ pack_message 
+--------------
+ 
+(1 row)
+
+select dbms_pipe.send_message('test_limit_a', 0);
+ send_message 
+--------------
+            0
+(1 row)
+
+select dbms_pipe.pack_message('x');
+ pack_message 
+--------------
+ 
+(1 row)
+
+select dbms_pipe.send_message('test_limit_b', 0, 65535);
+ send_message 
+--------------
+            0
+(1 row)
+
+select name, items, "limit" from dbms_pipe.db_pipes
+ where name like 'test_limit_%' order by name;
+     name     | items | limit 
+--------------+-------+-------
+ test_limit_a |     1 | 40000
+ test_limit_b |     1 | 65535
+(2 rows)
+
+select dbms_pipe.remove_pipe('test_limit_a');
+ remove_pipe 
+-------------
+ 
+(1 row)
+
+select dbms_pipe.remove_pipe('test_limit_b');
+ remove_pipe 
+-------------
+ 
+(1 row)
+
 select PLVstr.betwn('Harry and Sally are very happy', 7, 9);
  betwn 
 -------
