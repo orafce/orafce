@@ -815,12 +815,15 @@ dbms_pipe_unpack_message(PG_FUNCTION_ARGS, message_data_type dtype)
 			{
 				LOCAL_FCINFO(info, 3);
 				StringInfoData buf;
-				text	   *data = cstring_to_text_with_len(ptr, size);
 
-				buf.data = VARDATA_ANY(data);
-				buf.len = VARSIZE_ANY_EXHDR(data);
-				buf.maxlen = buf.len;
-				buf.cursor = 0;
+				/*
+				 * record_recv() expects a regular StringInfo, with a
+				 * terminating zero byte after the data (and it temporarily
+				 * writes zero bytes at the end of each column's data, which
+				 * for the last column is the byte just after the data).
+				 */
+				initStringInfo(&buf);
+				appendBinaryStringInfo(&buf, ptr, size);
 
 				/*
 				 * Normally one would call record_recv() using
