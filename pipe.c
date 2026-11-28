@@ -8,6 +8,7 @@
 #include "miscadmin.h"
 #include "lib/stringinfo.h"
 #include "catalog/pg_type.h"
+#include "mb/pg_wchar.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/numeric.h"
@@ -128,6 +129,7 @@ typedef struct
 {
 	int32		size;
 	int32		items_count;
+	int32		encoding;		/* encoding of the sender's database */
 	message_data_item *next;
 } message_buffer;
 
@@ -648,6 +650,7 @@ reset_buffer(message_buffer *buffer, int32 size)
 	memset(buffer, 0, size);
 	buffer->size = message_buffer_size;
 	buffer->items_count = 0;
+	buffer->encoding = GetDatabaseEncoding();
 	buffer->next = message_buffer_get_content(buffer);
 }
 
@@ -807,6 +810,23 @@ dbms_pipe_unpack_message(PG_FUNCTION_ARGS, message_data_type dtype)
 			result = DateADTGetDatum(*(DateADT *) ptr);
 			break;
 		case IT_VARCHAR:
+			{
+				char	   *str;
+
+				/*
+				 * Pipes are shared by all databases of the cluster, so the
+				 * message can come from a database with another encoding.
+				 */
+				str = (char *) pg_do_encoding_conversion((unsigned char *) ptr,
+														 size,
+														 input_buffer->encoding,
+														 GetDatabaseEncoding());
+				if (str != ptr)
+					size = strlen(str);
+
+				result = PointerGetDatum(cstring_to_text_with_len(str, size));
+				break;
+			}
 		case IT_NUMBER:
 		case IT_BYTEA:
 			result = PointerGetDatum(cstring_to_text_with_len(ptr, size));
@@ -1206,9 +1226,27 @@ dbms_pipe_list_pipes(PG_FUNCTION_ARGS)
 			{
 				Datum		values[DB_PIPES_COLS];
 				bool		nulls[DB_PIPES_COLS] = {false};
+				char	   *name = p->pipe_name;
+				int			namelen = strlen(name);
+
+				/*
+				 * The pipe can have been created in a database with another
+				 * encoding.  Don't return a name that is not valid in the
+				 * current database encoding, replace its non-ASCII bytes by
+				 * '?' instead.
+				 */
+				if (!pg_verify_mbstr(GetDatabaseEncoding(), name, namelen, true))
+				{
+					char	   *c;
+
+					name = pnstrdup(name, namelen);
+					for (c = name; *c; c++)
+						if (IS_HIGHBIT_SET(*c))
+							*c = '?';
+				}
 
 				/* name */
-				values[0] = CStringGetTextDatum(p->pipe_name);
+				values[0] = CStringGetTextDatum(name);
 				/* items */
 				values[1] = Int32GetDatum(p->count);
 				/* size */

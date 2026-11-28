@@ -547,6 +547,13 @@ There are some differences compared to Oracle, however:
 * next_item_type knows about TIMESTAMP (type 13)
 * PostgreSQL doesn't know about the RAW type, use bytea instead
 
+Pipes are shared by all databases of the cluster. Text items are converted
+from the encoding of the sending database to the encoding of the receiving
+database by unpack_message_text (an error is raised for characters that have
+no equivalent in the receiving encoding). Pipe names are compared byte by
+byte; when the name of a pipe is not valid in the encoding of the current
+database, dbms_pipe.db_pipes shows its non-ASCII bytes as '?'.
+
 == Package dbms_alert
 
 Another means of inter-process communication.
