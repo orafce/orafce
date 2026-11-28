@@ -6,6 +6,7 @@
 #include "catalog/pg_type.h"
 #include "commands/trigger.h"
 #include "funcapi.h"
+#include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "storage/lwlock.h"
 #include "storage/proc.h"
@@ -90,7 +91,8 @@ static void unregister_event(int event_id, int sid);
 static char *find_and_remove_message_item(int message_id, int sid,
 										  bool all, bool remove_all,
 										  bool filter_message,
-										  int *sleep, char **event_name);
+										  int *sleep, char **event_name,
+										  int *encoding);
 
 /*
  * There are maximum 30 events and 255 collaborating sessions
@@ -161,7 +163,8 @@ purge_shared_alert_mem()
 				if (events[j].event_name != NULL)
 				{
 					find_and_remove_message_item(j, invalid_sid,
-												 false, true, true, NULL, NULL);
+												 false, true, true, NULL, NULL,
+												 NULL);
 					unregister_event(j, invalid_sid);
 				}
 			}
@@ -406,12 +409,16 @@ remove_receiver(message_item *msg, int sid)
  * skip other messages than message_id, else read and remove
  * all others messages than message_id.
  *
+ * The message is returned in the encoding of the database in which it was
+ * signaled, which is returned in *encoding.
+ *
  */
 static char *
 find_and_remove_message_item(int message_id, int sid,
 							 bool all, bool remove_all,
 							 bool filter_message,
-							 int *sleep, char **event_name)
+							 int *sleep, char **event_name,
+							 int *encoding)
 {
 	alert_lock *alck;
 
@@ -437,6 +444,7 @@ find_and_remove_message_item(int message_id, int sid,
 		while (echo != NULL)
 		{
 			char	   *message_text;
+			int			message_encoding;
 			int			_message_id;
 
 			bool		destroy_msg_item = false;
@@ -449,6 +457,7 @@ find_and_remove_message_item(int message_id, int sid,
 			}
 
 			message_text = echo->message->message;
+			message_encoding = echo->message->encoding;
 			_message_id = echo->message_id;
 
 			if (!remove_receiver(echo->message, sid))
@@ -500,6 +509,9 @@ find_and_remove_message_item(int message_id, int sid,
 				if (event_name != NULL)
 					*event_name = pstrdup(events[_message_id].event_name);
 
+				if (encoding != NULL)
+					*encoding = message_encoding;
+
 				break;
 			}
 		}
@@ -545,7 +557,8 @@ create_message(text *event_name, text *message)
 		if (msg_item->message == NULL && message == NULL)
 			return true;
 
-		if (msg_item->message != NULL && message != NULL)
+		if (msg_item->message != NULL && message != NULL &&
+			msg_item->encoding == GetDatabaseEncoding())
 			if (0 == textcmpm(message, msg_item->message))
 				return true;
 
@@ -575,6 +588,7 @@ create_message(text *event_name, text *message)
 
 	msg_item->receivers_number = ev->receivers_number;
 	msg_item->message_id = event_id;
+	msg_item->encoding = GetDatabaseEncoding();
 
 	/*
 	 * Allocate the echoes.  A session has at most one lock, and an event has
@@ -721,7 +735,7 @@ dbms_alert_remove(PG_FUNCTION_ARGS)
 		if (NULL != ev)
 		{
 			find_and_remove_message_item(ev_id, sid,
-										 false, true, true, NULL, NULL);
+										 false, true, true, NULL, NULL, NULL);
 			unregister_event(ev_id, sid);
 		}
 		LWLockRelease(shmem_lockid);
@@ -757,7 +771,8 @@ dbms_alert_removeall(PG_FUNCTION_ARGS)
 			if (events[i].event_name != NULL)
 			{
 				find_and_remove_message_item(i, sid,
-											 false, true, true, NULL, NULL);
+											 false, true, true, NULL, NULL,
+											 NULL);
 				unregister_event(i, sid);
 			}
 		}
@@ -781,6 +796,27 @@ dbms_alert_removeall(PG_FUNCTION_ARGS)
 }
 
 /*
+ * Alerts are shared by all databases of the cluster, so a message can come
+ * from a database with another encoding.  Convert it to the encoding of the
+ * current database (this also validates it).  This can do catalog lookups,
+ * so it must not be called while holding the shared memory lock.
+ */
+static char *
+message_to_db_encoding(char *message, int encoding)
+{
+	char	   *result;
+
+	result = (char *) pg_do_encoding_conversion((unsigned char *) message,
+												strlen(message),
+												encoding,
+												GetDatabaseEncoding());
+	if (result != message)
+		pfree(message);
+
+	return result;
+}
+
+/*
  * workhorse for dbms_alert_waitany and dbms_alert_waitany_maxwait
  */
 static Datum
@@ -791,6 +827,7 @@ _dbms_alert_waitany(int timeout, FunctionCallInfo fcinfo)
 	HeapTuple	tuple;
 	Datum		result;
 	char	   *str[3] = {NULL, NULL, "1"};
+	int			encoding = PG_SQL_ASCII;
 	instr_time	start_time;
 	TupleDesc	btupdesc;
 
@@ -801,7 +838,8 @@ _dbms_alert_waitany(int timeout, FunctionCallInfo fcinfo)
 		if (ora_lock_shmem(orafce_shmemmsgsz, MAX_PIPES, MAX_EVENTS, MAX_LOCKS, false))
 		{
 			str[1] = find_and_remove_message_item(-1, sid,
-												  true, false, false, NULL, &str[0]);
+												  true, false, false, NULL, &str[0],
+												  &encoding);
 			if (str[0])
 			{
 				str[2] = "0";
@@ -843,6 +881,9 @@ _dbms_alert_waitany(int timeout, FunctionCallInfo fcinfo)
 	}
 
 	ConditionVariableCancelSleep();
+
+	if (str[1])
+		str[1] = message_to_db_encoding(str[1], encoding);
 
 	get_call_result_type(fcinfo, NULL, &tupdesc);
 
@@ -920,6 +961,7 @@ _dbms_alert_waitone(text *name, int timeout, FunctionCallInfo fcinfo)
 	int			message_id;
 	char	   *str[2] = {NULL, "1"};
 	char	   *event_name;
+	int			encoding = PG_SQL_ASCII;
 	instr_time	start_time;
 	TupleDesc	btupdesc;
 
@@ -932,7 +974,8 @@ _dbms_alert_waitone(text *name, int timeout, FunctionCallInfo fcinfo)
 			if (NULL != find_event(name, false, &message_id))
 			{
 				str[0] = find_and_remove_message_item(message_id, sid,
-													  false, false, true, NULL, &event_name);
+													  false, false, true, NULL, &event_name,
+													  &encoding);
 				if (event_name != NULL)
 				{
 					str[1] = "0";
@@ -976,6 +1019,9 @@ _dbms_alert_waitone(text *name, int timeout, FunctionCallInfo fcinfo)
 	}
 
 	ConditionVariableCancelSleep();
+
+	if (str[0])
+		str[0] = message_to_db_encoding(str[0], encoding);
 
 	get_call_result_type(fcinfo, NULL, &tupdesc);
 

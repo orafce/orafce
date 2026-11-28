@@ -567,6 +567,11 @@ dbms_pipe. A message can be at most 82687 bytes long. When the shared
 memory is full at the time of commit, the signal is not delivered and a
 warning is reported (the transaction itself commits).
 
+Alerts are shared by all databases of the cluster. A message is converted
+from the encoding of the signaling database to the encoding of the receiving
+database by waitone and waitany (an error is raised for characters that have
+no equivalent in the receiving encoding).
+
 ----
 -- Session A
 select dbms_alert.register('boo');

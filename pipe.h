@@ -30,6 +30,7 @@ typedef struct _message_item
 	unsigned char message_id;
 	int		   *receivers;		/* copy of array all registered receivers */
 	int			receivers_number;
+	int			encoding;		/* encoding of the signaling database */
 } message_item;
 
 typedef struct _message_echo
