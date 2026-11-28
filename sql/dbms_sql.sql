@@ -746,3 +746,23 @@ call dbms_sql.bind_array(:c, 'v', array[10, 20, 30, 40], 0, 0);
 select dbms_sql.execute(:c);
 call dbms_sql.close_cursor(:c);
 select part, array_agg(v order by v) from t_bind_range group by part order by part;
+
+-- define_array() must not cast the values to typmod 0 (unpatched: the
+-- timestamp and the time are rounded to whole seconds, and the interval
+-- fails with "unrecognized interval typmod: 0")
+create temp table t_define_array_typmod(ts timestamp, t time, iv interval);
+insert into t_define_array_typmod
+  values ('2024-01-01 10:00:00.75', '10:00:00.75', '1.75 seconds');
+select dbms_sql.open_cursor() as c \gset
+call dbms_sql.parse(:c, 'select ts, t, iv from t_define_array_typmod');
+call dbms_sql.define_array(:c, 1, null::timestamp[], 10, 1);
+call dbms_sql.define_array(:c, 2, null::time[], 10, 1);
+call dbms_sql.define_array(:c, 3, null::interval[], 10, 1);
+begin;
+select dbms_sql.execute(:c);
+select dbms_sql.fetch_rows(:c);
+select dbms_sql.column_value_f(:c, 1, null::timestamp[]) as ts,
+       dbms_sql.column_value_f(:c, 2, null::time[]) as t,
+       dbms_sql.column_value_f(:c, 3, null::interval[]) as iv;
+commit;
+call dbms_sql.close_cursor(:c);

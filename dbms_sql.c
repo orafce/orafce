@@ -961,6 +961,7 @@ dbms_sql_define_array(PG_FUNCTION_ARGS)
 
 	col->typoid = elementtype;
 	col->typarrayoid = valtype;
+	col->typmod = -1;
 	col->typlen = typlen;
 	col->typbyval = typbyval;
 
