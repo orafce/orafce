@@ -3,6 +3,9 @@
 -- complain if script is sourced in psql, rather than via CREATE EXTENSION
 \echo Use "CREATE EXTENSION orafce" to load this file. \quit
 
+-- for safety, transiently set search_path to just pg_catalog+pg_temp
+SELECT pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', true);
+
 CREATE SCHEMA oracle;
 
 CREATE FUNCTION oracle.trunc(value date, fmt text)
