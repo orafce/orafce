@@ -476,7 +476,7 @@ other			.
 					/* nchar had better be a keyword! */
 					keyword = orafce_scan_keyword("nchar", &keycode);
 					Assert(keyword != NULL);
-					yylval.val.str = (char*) keyword;
+					yylval.val.str = keyword;
 					yylval.val.keycode = keycode;
 					yylval.val.modificator = NULL;
 					yylval.val.sep = NULL;
@@ -832,7 +832,7 @@ other			.
 					keyword = orafce_scan_keyword(yytext, &keycode);
 					if (keyword != NULL)
 					{
-						yylval.val.str = (char*) keyword;
+						yylval.val.str = keyword;
 						yylval.val.keycode = keycode;
 						yylval.val.modificator = NULL;
 						yylval.val.sep = NULL;

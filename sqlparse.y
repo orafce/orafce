@@ -69,7 +69,7 @@ extern int orafce_sql_yynerrs;
 	List		*list;
 	struct
 	{
-		char 	*str;
+		const char 	*str;
 		int		keycode;
 		int		lloc;
 		char	*sep;

@@ -79,7 +79,7 @@ union YYSTYPE
 	List		*list;
 	struct
 	{
-		char 	*str;
+		const char 	*str;
 		int		keycode;
 		int		lloc;
 		char	*sep;

@@ -238,8 +238,8 @@ orafce_median4_transfn(PG_FUNCTION_ARGS)
 int
 orafce_float4_cmp(const void *_a, const void *_b)
 {
-	float4		a = *((float4 *) _a);
-	float4		b = *((float4 *) _b);
+	const float4		a = *((const float4 *) _a);
+	const float4		b = *((const float4 *) _b);
 
 	if (isnan(a))
 	{
@@ -330,8 +330,8 @@ orafce_median8_transfn(PG_FUNCTION_ARGS)
 int
 orafce_float8_cmp(const void *_a, const void *_b)
 {
-	float8		a = *((float8 *) _a);
-	float8		b = *((float8 *) _b);
+	const float8		a = *((const float8 *) _a);
+	const float8		b = *((const float8 *) _b);
 
 	if (isnan(a))
 	{

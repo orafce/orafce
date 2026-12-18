@@ -422,8 +422,8 @@ static STRING_PTR_FIELD_TYPE states[] =
 static int
 dateadt_comp(const void *a, const void *b)
 {
-	DateADT    *_a = (DateADT *) a;
-	DateADT    *_b = (DateADT *) b;
+	const DateADT    *_a = (const DateADT *) a;
+	const DateADT    *_b = (const DateADT *) b;
 
 	/* don't subtract, that overflows for infinite dates */
 	return (*_a > *_b) - (*_a < *_b);
@@ -434,8 +434,8 @@ holiday_desc_comp(const void *a, const void *b)
 {
 	int			result;
 
-	if (0 == (result = ((holiday_desc *) a)->month - ((holiday_desc *) b)->month))
-		result = ((holiday_desc *) a)->day - ((holiday_desc *) b)->day;
+	if (0 == (result = ((const holiday_desc *) a)->month - ((const holiday_desc *) b)->month))
+		result = ((const holiday_desc *) a)->day - ((const holiday_desc *) b)->day;
 
 	return result;
 }
