@@ -274,8 +274,8 @@ ora_set_nls_sort(PG_FUNCTION_ARGS)
 	text	   *locale;
 
 	/*
-	 * The argument may have a short (1-byte) header, so it can't be copied
-	 * as a whole using VARSIZE().  Store it with a regular 4-byte header.
+	 * The argument may have a short (1-byte) header, so it can't be copied as
+	 * a whole using VARSIZE().  Store it with a regular 4-byte header.
 	 */
 	locale = (text *) MemoryContextAlloc(TopMemoryContext, len + VARHDRSZ);
 	SET_VARSIZE(locale, len + VARHDRSZ);

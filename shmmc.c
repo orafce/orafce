@@ -66,8 +66,8 @@ ptr_comp(const void *a, const void *b)
 {
 	ptrdiff_t	d;
 
-	const list_item  *_a = (const list_item *) a;
-	const list_item  *_b = (const list_item *) b;
+	const list_item *_a = (const list_item *) a;
+	const list_item *_b = (const list_item *) b;
 
 	d = (uintptr_t) _a->first_byte_ptr - (uintptr_t) _b->first_byte_ptr;
 

@@ -422,8 +422,8 @@ static STRING_PTR_FIELD_TYPE states[] =
 static int
 dateadt_comp(const void *a, const void *b)
 {
-	const DateADT    *_a = (const DateADT *) a;
-	const DateADT    *_b = (const DateADT *) b;
+	const DateADT *_a = (const DateADT *) a;
+	const DateADT *_b = (const DateADT *) b;
 
 	/* don't subtract, that overflows for infinite dates */
 	return (*_a > *_b) - (*_a < *_b);
@@ -627,9 +627,9 @@ ora_diff_bizdays(DateADT day1, DateADT day2)
 	}
 
 	/*
-	 * day1 and d are incremented on start of cycle, so start one day
-	 * earlier, so that the weekday, the exceptions and the holidays are all
-	 * tested for the same day.
+	 * day1 and d are incremented on start of cycle, so start one day earlier,
+	 * so that the weekday, the exceptions and the holidays are all tested for
+	 * the same day.
 	 */
 	day1 -= 1;
 	d = j2day(day1 + POSTGRES_EPOCH_JDATE);

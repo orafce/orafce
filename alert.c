@@ -1139,10 +1139,10 @@ orafce_xact_cb(XactEvent event, void *arg)
 		/*
 		 * The transaction is already committed, so nothing here may throw an
 		 * error (it would be promoted to PANIC).  dbms_alert.signal() has
-		 * attached the shared memory, and checked the length of the
-		 * messages, so create_message() can only fail when the shared memory
-		 * is full.  Such signals are lost, and reported by a warning once
-		 * the lock is released.
+		 * attached the shared memory, and checked the length of the messages,
+		 * so create_message() can only fail when the shared memory is full.
+		 * Such signals are lost, and reported by a warning once the lock is
+		 * released.
 		 */
 		if (ora_lock_shmem(orafce_shmemmsgsz, MAX_PIPES, MAX_EVENTS, MAX_LOCKS, false))
 		{
