@@ -1265,10 +1265,29 @@ INSERT INTO testorafce_remainder VALUES(44, 10);
 INSERT INTO testorafce_remainder VALUES(44, -10);
 INSERT INTO testorafce_remainder VALUES(44, 10);
 
+-- quotient x.5, the nearest even integer is used
+INSERT INTO testorafce_remainder VALUES(1, 2);
+INSERT INTO testorafce_remainder VALUES(3, 2);
+INSERT INTO testorafce_remainder VALUES(5, 2);
+INSERT INTO testorafce_remainder VALUES(-1, 2);
+INSERT INTO testorafce_remainder VALUES(-3, 2);
+INSERT INTO testorafce_remainder VALUES(5, -2);
+INSERT INTO testorafce_remainder VALUES(-7, -14);
+INSERT INTO testorafce_remainder VALUES(21, 14);
+
 SELECT v1, v2, oracle.remainder(v1, v2) FROM testorafce_remainder;
 SELECT v1, v2, oracle.remainder(v1::smallint, v2::smallint) FROM testorafce_remainder;
 SELECT v1, v2, oracle.remainder(v1::bigint, v2::bigint) FROM testorafce_remainder;
 SELECT v1, v2, oracle.remainder(v1::numeric, v2::numeric) FROM testorafce_remainder;
+SELECT v1, v2, oracle.remainder(v1, v2)
+  FROM (VALUES (0.5, 1),
+               (1.5, 1),
+               (2.5, 1),
+               (-2.5, 5),
+               (0.75, -0.5),
+               (1.25, 0.5),
+               (100000000000000000000000.5, 1),
+               (100000000000000000000001.5, 1)) t(v1, v2);
 
 DROP TABLE testorafce_remainder;
 
