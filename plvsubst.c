@@ -43,7 +43,7 @@ PG_FUNCTION_INFO_V1(plvsubst_subst);
 static text *c_subst = NULL;
 
 static void
-init_c_subst()
+init_c_subst(void)
 {
 	if (!c_subst)
 	{

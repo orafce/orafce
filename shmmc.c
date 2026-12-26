@@ -121,7 +121,7 @@ ora_scstring(text *str)
  * slots.
  */
 static void
-defragmentation()
+defragmentation(void)
 {
 	int			src,
 				target;
