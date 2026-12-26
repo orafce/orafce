@@ -1,4 +1,4 @@
-project('orafce', ['c'], version: '4.17.3')
+project('orafce', ['c'], version: '4.17.4')
 
 pg_config = find_program('pg_config')
 

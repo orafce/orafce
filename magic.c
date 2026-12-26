@@ -5,7 +5,7 @@
 
 PG_MODULE_MAGIC_EXT(
 					.name = "orafce",
-					.version = "4.17.3"
+					.version = "4.17.4"
 );
 
 #elif defined PG_MODULE_MAGIC
