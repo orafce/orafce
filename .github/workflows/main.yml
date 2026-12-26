@@ -9,9 +9,12 @@ on:
 
 jobs:
   test:
+    permissions:
+      contents: read
+      pull-requests: write
     strategy:
       matrix:
-        pg: [18, 17, 16, 15, 14, 13]
+        pg: [19, 18, 17, 16, 15, 14, 13]
     name: 🐘 PostgreSQL ${{ matrix.pg }}
     runs-on: ubuntu-latest
     container: pgxn/pgxn-tools
