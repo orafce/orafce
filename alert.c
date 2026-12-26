@@ -138,7 +138,7 @@ textcmpm(text *txt, char *str)
  * anymore.
  */
 static void
-purge_shared_alert_mem()
+purge_shared_alert_mem(void)
 {
 	int			i;
 
