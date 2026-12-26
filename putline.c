@@ -82,7 +82,7 @@ add_newline(void)
 
 
 static void
-send_buffer()
+send_buffer(void)
 {
 	if (buffer_len > 0)
 	{
@@ -163,7 +163,7 @@ dbms_output_enable_internal(int32 n_buf_size)
 }
 
 static void
-dbms_output_disable_internal()
+dbms_output_disable_internal(void)
 {
 	if (buffer)
 		pfree(buffer);
