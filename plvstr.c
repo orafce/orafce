@@ -534,7 +534,7 @@ plvstr_is_prefix_int64(PG_FUNCTION_ARGS)
  ****************************************************************/
 
 static text *
-empty_string()
+empty_string(void)
 {
 	text	   *result;
 
